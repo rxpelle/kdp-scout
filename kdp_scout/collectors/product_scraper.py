@@ -323,31 +323,78 @@ class ProductScraper:
         return bsr_overall, bsr_categories
 
     def _parse_kindle_price(self, soup):
-        """Extract the Kindle price."""
-        # Try multiple price selectors
+        """Extract the Kindle purchase price.
+
+        Kindle Unlimited titles show "$0.00" (read free with KU) next to
+        the real buy price, so zero prices are skipped and every selector
+        is scoped to a Kindle-specific container. Generic price elements
+        elsewhere on the page (print list price, audiobook narration
+        add-on, paperback buy box) are deliberately not used, so this
+        returns None rather than a wrong number when no Kindle price is
+        found.
+        """
+        # 1. Kindle buy box ("$4.99" price-to-pay in the Kindle ALC offer).
+        #    Current layout (2026) renders the price as
+        #    .apex-pricetopay-value inside the Kindle offer container.
+        for selector in [
+            '#KindleALCLegacy_feature_div .apex-pricetopay-value',
+            '#Kibbo-KINDLE_ALC-Desktop .apex-pricetopay-value',
+            '#kindleALCAccordionRow_desktop_content .apex-pricetopay-value',
+        ]:
+            price = self._price_from_selector(soup, selector)
+            if price is not None:
+                return price
+
+        # 2. Format switcher, Kindle swatch. KU titles read
+        #    "Kindle $0.00 or $4.99 to buy"; the buy price is in the
+        #    extra message. Non-KU titles show the buy price in slot-price.
+        for selector in [
+            '#tmm-grid-swatch-KINDLE .kindleExtraMessage .a-color-price',
+            '#tmm-grid-swatch-KINDLE .slot-price',
+        ]:
+            price = self._price_from_selector(soup, selector)
+            if price is not None:
+                return price
+
+        # 3. Legacy layouts.
         for selector in [
             '#kindle-price',
             '.kindle-price .a-size-base',
-            '#price',
             '.kindle-price',
-            '#digital-list-price .a-color-price',
             'span.kindle-price span',
+            '#digital-list-price .a-color-price',
         ]:
-            el = soup.select_one(selector)
-            if el:
-                price = self._extract_price(el.get_text())
+            price = self._price_from_selector(soup, selector)
+            if price is not None:
+                return price
+
+        # 4. Older format switcher without per-format ids: find the swatch
+        #    labelled Kindle and prefer an explicit "or $X to buy" price.
+        for section in soup.select('.swatchElement'):
+            text = ' '.join(section.get_text().split())
+            if not re.search(r'\bkindle\b', text, re.IGNORECASE):
+                continue
+            match = re.search(r'or\s+(\$\s*[\d,]+\.?\d*)\s+to buy', text,
+                              re.IGNORECASE)
+            if match:
+                price = self._extract_price(match.group(1))
+                if price is not None:
+                    return price
+            # Only trust a bare swatch price if it is the sole price shown
+            prices = re.findall(r'\$\s*[\d,]+\.?\d*', text)
+            if len(prices) == 1:
+                price = self._extract_price(prices[0])
                 if price is not None:
                     return price
 
-        # Try finding price in the format switcher
-        format_sections = soup.select('.swatchElement')
-        for section in format_sections:
-            text = section.get_text().lower()
-            if 'kindle' in text:
-                price = self._extract_price(text)
-                if price is not None:
-                    return price
+        return None
 
+    def _price_from_selector(self, soup, selector):
+        """Return the first non-zero dollar price under a CSS selector."""
+        for el in soup.select(selector):
+            price = self._extract_price(el.get_text())
+            if price is not None:
+                return price
         return None
 
     def _parse_paperback_price(self, soup):
