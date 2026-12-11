@@ -270,8 +270,8 @@ def _extract_words(text):
     """Extract lowercase words from text, excluding common stop words."""
     if not text:
         return set()
-    # Split on non-alphanumeric characters
-    words = re.findall(r'[a-zA-Z0-9]+', text.lower())
+    # Split on non-alphanumeric characters, keeping accented letters in a word
+    words = re.findall(r'[^\W_]+', text.lower())
     # Filter out very short stop words
     stop_words = {
         'a', 'an', 'the', 'and', 'or', 'but', 'in', 'on', 'at',
