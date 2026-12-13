@@ -45,6 +45,12 @@ class TestValidateBackendKeywords:
         assert 'ancient' in redundant
         assert 'plague' in redundant
 
+    def test_title_redundancy_reports_whole_accented_words(self):
+        result = validate_backend_keywords(['café noir paris'], title='Café Noir')
+        warning = next(w for w in result['warnings'] if 'title/subtitle' in w)
+        reported = set(warning.rsplit(': ', 1)[1].split(', '))
+        assert reported == {'café', 'noir'}
+
     def test_cross_slot_duplication(self):
         slots = ['mystery thriller suspense', 'dark thriller fiction']
         result = validate_backend_keywords(slots)
@@ -155,6 +161,10 @@ class TestOptimizeSlotContent:
         result = optimize_slot_content('  mystery   thriller  ')
         assert result == 'mystery thriller'
 
+    def test_removes_accented_title_words(self):
+        result = optimize_slot_content('café noir paris', title='Café Noir')
+        assert result == 'paris'
+
 
 class TestExtractWords:
     """Tests for _extract_words helper."""
@@ -174,3 +184,10 @@ class TestExtractWords:
         assert 'big' in words
         assert 'fan' in words
         assert 'am' not in words  # stop word
+
+    def test_keeps_accented_words_whole(self):
+        assert _extract_words('Café Noir') == {'café', 'noir'}
+        assert _extract_words('naïve résumé') == {'naïve', 'résumé'}
+
+    def test_still_splits_on_underscores(self):
+        assert _extract_words('some_word') == {'some', 'word'}
